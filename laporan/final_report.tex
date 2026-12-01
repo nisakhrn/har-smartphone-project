@@ -1,0 +1,335 @@
+\documentclass[journal]{IEEEtran}
+
+% --- Paket Standar IEEE ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{balance}
+
+% --- Penyesuaian Label Bahasa Indonesia (tanpa ketergantungan babel-indonesian) ---
+\renewcommand{\figurename}{Gambar}
+\renewcommand{\tablename}{Tabel}
+\renewcommand{\refname}{Daftar Pustaka}
+\renewcommand{\abstractname}{Abstrak}
+\renewcommand{\IEEEkeywordsname}{Kata Kunci}
+
+\begin{document}
+
+\title{Pengenalan Aktivitas Manusia dari Smartphone secara Independen terhadap Subjek: Machine Learning Klasik versus BiLSTM dengan Optimasi Bayesian pada UCI HAR}
+
+\author{Shafa~Disya~Aulia~dan~Khairun~Nisa%
+\thanks{Kategori Proyek: \textbf{Athletics \& Sensing Devices}.}%
+\thanks{Program Magister Informatika, Mata Kuliah Pemrograman Data. Repositori kode, notebook eksperimen, hasil evaluasi, dan slide presentasi tersedia di: \url{https://github.com/nisakhrn/har-smartphone-project}.}%
+}
+
+\markboth{Laporan Akhir Mega Project -- Pemrograman Data (Kategori: Athletics \& Sensing Devices)}%
+{Shafa \& Khairun Nisa: Pengenalan Aktivitas Manusia dari Smartphone secara Independen terhadap Subjek}
+
+\maketitle
+
+\begin{abstract}
+Pengenalan aktivitas manusia (\emph{human activity recognition}, HAR) berbasis sensor inersial smartphone sering dilaporkan mencapai akurasi 90--98\%, tetapi angka-angka yang dipublikasikan sulit dibandingkan secara adil karena protokol validasi, himpunan fitur, dan model pembanding (\emph{baseline}) yang berbeda. Kami meninjau ulang dua studi terbaru---yaitu Bidirectional LSTM (BiLSTM) dengan optimasi Bayesian (Xiao dkk., 2024) dan pipeline \emph{machine learning} (ML) klasik yang ringan (Silva Zendron dkk., 2025)---pada dataset publik UCI HAR dengan protokol evaluasi ketat yang independen terhadap subjek. Eksperimen terkontrol kami menghasilkan tiga temuan utama: (i) validasi silang acak (\emph{stratified cross-validation}) menggelembungkan akurasi sebesar 3.8--9.6 poin persentase dibandingkan validasi per subjek (\emph{GroupKFold}) akibat kebocoran data (\emph{data leakage}) antar-\emph{window} yang saling tumpang tindih; (ii) model linear sederhana pada 561 fitur hasil rekayasa mencapai akurasi uji 95.55--96.27\% pada \emph{test set} resmi dengan latensi 0.005--0.007~ms/sampel, sedangkan BiLSTM terbaik hanya mencapai 92.06\% dengan sembilan kanal inersial dan turun menjadi 86.64\% dengan tiga kanal akselerometer saja; serta (iii) BiLSTM secara konsisten mengungguli LSTM searah, tetapi keunggulan optimasi hyper-parameter Bayesian (TPE) atas pencarian acak (\emph{random search}) masih berada dalam rentang derau antar-\emph{seed} pada anggaran 20 \emph{trial}. Kami tidak berhasil mereproduksi klaim akurasi 97.56\% pada BiLSTM Bayesian dan membahas secara transparan keterbatasan serta implikasi metodologis bagi evaluasi HAR.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Human Activity Recognition (HAR), UCI HAR, evaluasi independen subjek, \emph{data leakage}, SVM linear, BiLSTM, optimasi Bayesian, studi ablasi.
+\end{IEEEkeywords}
+
+% ============================================================================
+\section{Pendahuluan dan Motivasi}
+\label{sec:motivasi}
+
+\IEEEPARstart{P}{engenalan} aktivitas manusia (\emph{human activity recognition}, HAR) berbasis sensor inersial pada smartphone---seperti akselerometer dan giroskop---menjadi fondasi bagi berbagai aplikasi nyata, mulai dari pemantauan kesehatan harian, pelacakan kebugaran, hingga deteksi aktivitas untuk perawatan lansia \cite{gu2021survey}. Dalam beberapa tahun terakhir, dua narasi besar berkembang secara paralel di literatur HAR. Di satu sisi, model sekuens berbasis \emph{deep learning} seperti \emph{Long Short-Term Memory} (LSTM), \emph{Bidirectional LSTM} (BiLSTM), dan arsitektur hibrida yang disetel menggunakan optimasi hyper-parameter otomatis dipromosikan sebagai pendekatan utama karena mampu mengekstraksi fitur langsung dari sinyal mentah \cite{xiao2024hybrid,hammerla2016deep,abbaspour2020comparative}. Di sisi lain, penelitian terbaru berargumen bahwa pipeline \emph{machine learning} (ML) klasik yang ringan sudah memadai untuk implementasi langsung di perangkat bergerak dengan biaya komputasi jauh lebih rendah \cite{silva2025enhancing}.
+
+Permasalahan krusialnya adalah klaim-klaim tersebut dilaporkan menggunakan dataset, representasi fitur, dan skema validasi yang berbeda-beda. Akibatnya, praktisi dan peneliti sulit menilai keluarga model mana yang benar-benar unggul pada kondisi penggunaan nyata---yakni ketika model diuji pada \emph{pengguna baru yang belum pernah dilihat saat pelatihan}---serta seberapa besar angka akurasi tinggi di literatur disebabkan oleh kebocoran data (\emph{data leakage}) selama validasi.
+
+Proyek ini merupakan \textbf{proyek aplikasi dengan komponen analitis dan audit reproduksibilitas} dalam kategori \emph{Athletics \& Sensing Devices}. Kami merumuskan tiga pertanyaan penelitian utama:
+\begin{enumerate}
+    \item \textbf{RQ1 (Validitas Evaluasi):} Seberapa besar protokol validasi acak yang rawan kebocoran data menggelembungkan estimasi akurasi dibandingkan evaluasi yang independen terhadap subjek?
+    \item \textbf{RQ2 (Klasik vs Deep + HPO):} Apakah BiLSTM yang disetel dengan optimasi Bayesian mampu mengungguli \emph{baseline} ML klasik pada evaluasi independen subjek, dan apakah optimasi Bayesian benar-benar lebih baik daripada pencarian acak?
+    \item \textbf{RQ3 (Sensor \& Efisiensi):} Seberapa besar pengaruh jumlah kanal sensor input (3 kanal akselerometer vs 9 kanal inersial) dibandingkan arsitektur model, serta bagaimana \emph{trade-off} antara akurasi dan biaya komputasi?
+\end{enumerate}
+
+Kontribusi utama proyek ini meliputi: (i) perbandingan terkontrol antara tujuh model ML klasik (termasuk regresi logistik dan SVM) serta model sekuens LSTM dan BiLSTM di bawah protokol independen subjek yang sama; (ii) studi ablasi sistematis terhadap kanal sensor input, arah rekurensi, dan strategi pencarian hyper-parameter; (iii) analisis kesalahan (\emph{error analysis}) mendalam berbasis \emph{confusion matrix}; serta (iv) pelaporan yang transparan mengenai reproduksibilitas klaim literatur terkini.
+
+% ============================================================================
+\section{Penelitian Terkait}
+\label{sec:related}
+
+\subsection{HAR Berbasis Machine Learning Klasik}
+Pendekatan klasik pada HAR mengekstraksi fitur buatan tangan (\emph{handcrafted features}) dari domain waktu dan frekuensi---seperti rata-rata, simpangan baku, energi spektral, dan entropi---kemudian mengklasifikasikannya menggunakan \emph{Support Vector Machine} (SVM), \emph{Random Forest} (RF), \emph{k-Nearest Neighbors} (kNN), regresi logistik, atau \emph{Naive Bayes} \cite{anguita2013public,ronao2016human}. Meskipun sederhana, kombinasi fitur domain yang dirancang dengan baik dan model linear tetap menjadi \emph{baseline} yang sangat tangguh.
+
+Baru-baru ini, Silva Zendron dkk. \cite{silva2025enhancing} mengevaluasi beberapa model ML klasik dan jaringan saraf ringan pada dataset akselerometer--magnetometer milik Pires dkk. \cite{pires2020activities} yang mencakup lima aktivitas. Mereka melaporkan akurasi sekitar 90.14\% (AUC 98.42\%) menggunakan RF dan jaringan saraf, sementara RBF-SVM hanya mencapai 61.7\%. Namun, terdapat tiga kelemahan metodologis penting: (1) evaluasi memakai \emph{10-fold stratified cross-validation} acak yang tidak dipisahkan per subjek; (2) pengujian hanya mencakup satu dataset; dan (3) RBF-SVM dilatih pada data yang tidak dinormalisasi, sehingga akurasi rendah SVM kemungkinan besar merupakan artefak akibat tidak adanya penskalaan fitur, bukan kelemahan inheren algoritma SVM.
+
+\subsection{HAR Berbasis Deep Learning dan Optimasi Hyper-parameter}
+Model \emph{Convolutional Neural Network} (CNN), LSTM, BiLSTM, dan hibrida CNN--LSTM banyak diadopsi untuk mempelajari representasi spasial--temporal langsung dari sinyal inersial mentah \cite{hammerla2016deep,gu2021survey,abbaspour2020comparative,gupta2021deep,luwe2022wearable}, termasuk varian ringan seperti TinyHAR untuk perangkat mobile \cite{zhou2022tinyhar}.
+
+Xiao dkk. \cite{xiao2024hybrid} mengusulkan arsitektur BiLSTM yang disetel menggunakan optimasi Bayesian untuk mengenali aktivitas mahasiswa dan melaporkan akurasi sangat tinggi: 97.5\% (97.56\% pada Tabel~6) di UCI HAR serta 97.3\% di WISDM. Namun, peninjauan kritis terhadap naskah tersebut menemukan sejumlah inkonsistensi serius yang membuat protokol pastinya tidak jelas: daftar kontribusi mencantumkan pengenalan wajah, teks hasil menyinggung sinyal beban \emph{smart grid} dan analisis video \emph{real-time}, Algoritma~1 merujuk pada ``ResNetCNN-BiLSTM'', persamaan \emph{input gate} diberi label \emph{forget gate}, serta tidak dijelaskan secara eksplisit apakah pembagian data bersifat independen terhadap subjek. Selain itu, manfaat optimasi Bayesian tidak dibandingkan dengan \emph{random search} \cite{bergstra2012random}, dan tidak ada \emph{baseline} ML klasik yang dievaluasi pada protokol yang sama.
+
+\subsection{Validitas Evaluasi dan Kebocoran Data}
+Pada data deret waktu sensor yang dipotong menggunakan \emph{sliding window} saling tumpang tindih (misalnya 50\% pada UCI HAR), pembagian acak ke dalam fold latih dan validasi menyebabkan dua \emph{window} yang bertetangga---dan berbagi separuh sinyal identik dari subjek yang sama---masuk ke sisi latih dan uji secara bersamaan. Dehghani dkk. \cite{dehghani2019subject} menunjukkan bahwa skema evaluasi non-subjek ini menghasilkan estimasi performa yang terlampau optimistis dan gagal mencerminkan generalisasi ke pengguna baru; validasi per subjek (\emph{subject-independent cross-validation}) wajib digunakan untuk menghindari kebocoran tersebut.
+
+\subsection{Celah Penelitian (Research Gap)}
+Ringkasan perbandingan studi utama disajikan pada Tabel~\ref{tab:gap}. Kami belum menemukan studi yang secara serentak mengevaluasi tujuh model ML klasik, LSTM, dan BiLSTM, membandingkan optimasi Bayesian (TPE) terhadap pencarian acak pada anggaran \emph{trial} yang setara, melakukan ablasi kanal sensor, serta mengukur biaya inferensi di bawah protokol validasi independen subjek yang ketat.
+
+\begin{table}[!t]
+\centering
+\caption{Perbandingan Posisi Penelitian Ini terhadap Dua Studi Utama}
+\label{tab:gap}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Aspek Evaluasi} & \textbf{Xiao dkk. \cite{xiao2024hybrid}} & \textbf{Silva dkk. \cite{silva2025enhancing}} & \textbf{Studi Kami} \\
+\midrule
+Validasi per subjek & Tidak jelas & Tidak (acak) & \textbf{Ya (ketat)} \\
+Demo \emph{data leakage} & Tidak & Tidak & \textbf{Ya} \\
+Baseline ML klasik & Tidak ada & Ya (tanpa scaling) & \textbf{7 model} \\
+Model Deep (LSTM/BiLSTM) & BiLSTM & NN tabular & \textbf{LSTM \& BiLSTM} \\
+HPO Bayesian vs Random & Hanya Bayesian & Tidak & \textbf{TPE vs Random} \\
+Ablasi kanal sensor & Tidak (klaim 3 ch) & Acc vs Acc+Mag & \textbf{3 ch vs 9 ch} \\
+Latensi \& jml. parameter & Tidak lengkap & Tidak & \textbf{Ya} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Metode}
+\label{sec:metode}
+
+\subsection{Dataset dan Eksplorasi Data}
+Kami menggunakan dataset publik \textbf{UCI HAR} \cite{anguita2013public} yang dapat diakses secara terbuka melalui UCI Machine Learning Repository.\footnote{\url{https://archive.ics.uci.edu/dataset/240/human+activity+recognition+using+smartphones}} Dataset ini direkam dari 30 relawan (usia 19--48 tahun) yang membawa smartphone Samsung Galaxy S~II di pinggang saat melakukan enam aktivitas: \emph{Walking}, \emph{Walking Upstairs} (\emph{Upstairs}), \emph{Walking Downstairs} (\emph{Downstairs}), \emph{Sitting}, \emph{Standing}, dan \emph{Laying}.
+
+Sinyal akselerometer dan giroskop 3-sumbu dicuplik pada frekuensi 50~Hz dan dipotong menjadi \emph{sliding window} berdurasi 2.56 detik (128 sampel per \emph{window}, tumpang tindih 50\%). Tersedia dua representasi data: (1) \textbf{561 fitur} domain waktu dan frekuensi hasil rekayasa yang telah dinormalisasi ke rentang $[-1, 1]$, serta (2) \textbf{9 kanal sinyal inersial mentah} berukuran $128 \times 9$ (akselerasi tubuh $x,y,z$, giroskop tubuh $x,y,z$, dan total akselerasi $x,y,z$). Pembagian resmi dataset sudah terpisah secara ketat per subjek (\emph{zero subject overlap}): \textbf{7.352 \emph{window} latih} dari 21 subjek dan \textbf{2.947 \emph{window} uji} dari 9 subjek berbeda. Gambar~\ref{fig:class_dist} memperlihatkan distribusi enam kelas pada data latih yang relatif seimbang (berkisar antara 986 sampel untuk \emph{Downstairs} hingga 1.407 sampel untuk \emph{Laying}).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.92\columnwidth]{figures/class_dist.png}
+\caption{Distribusi jumlah \emph{window} per kelas aktivitas pada himpunan latih UCI HAR (total 7.352 sampel dari 21 subjek). Seluruh kelas relatif seimbang sehingga akurasi dan macro-F1 saling konsisten.}
+\label{fig:class_dist}
+\end{figure}
+
+\subsection{Protokol Validasi Independen Subjek}
+Untuk menjawab RQ1 dan mencegah kebocoran data, kami menerapkan tiga skema evaluasi terpisah:
+\begin{enumerate}
+    \item \textbf{5-fold Stratified CV (acak)} pada data latih, untuk mengukur besarnya inflasi skor ketika \emph{window} yang tumpang tindih dari subjek sama tersebar di fold latih dan validasi.
+    \item \textbf{5-fold GroupKFold (per subjek)} pada data latih (dikelompokkan berdasarkan ID relawan), sehingga setiap fold validasi hanya berisi subjek yang belum pernah dilihat selama pelatihan.
+    \item \textbf{Official Test Set} (9 subjek terpisah) sebagai evaluasi akhir tunggal.
+\end{enumerate}
+
+Untuk penyetelan hyper-parameter (HPO) model \emph{deep learning}, kami menyisihkan 20\% \emph{subjek} dari data latih menggunakan \texttt{GroupShuffleSplit} ($\approx 4$ subjek validasi) sehingga proses tuning tetap independen terhadap subjek. \emph{Test set} resmi tidak pernah digunakan selama proses pemilihan fitur maupun penyetelan hyper-parameter.
+
+\subsection{Model Baseline Machine Learning Klasik}
+Pada 561 fitur hasil rekayasa, kami melatih tujuh algoritma klasik: Regresi Logistik (\texttt{max\_iter=2000}), SVM Linear (\texttt{LinearSVC}), RBF-SVM dengan \texttt{StandardScaler}, RBF-SVM \emph{tanpa} penskalaan (untuk meniru kondisi evaluasi pada \cite{silva2025enhancing}), kNN ($k=5$), Gaussian Naive Bayes, dan Random Forest (200 pohon). Untuk menjaga kebersihan pembandingan dan menghindari overfitting pada baseline, seluruh model klasik dijalankan menggunakan hyper-parameter \emph{default} tanpa tuning khusus.
+
+\subsection{Model Deep Learning: LSTM dan BiLSTM}
+Model sekuens bekerja langsung pada tensor sinyal inersial mentah $\mathbf{X} \in \mathbb{R}^{128 \times C}$, di mana $C \in \{3, 9\}$ adalah jumlah kanal sensor. Sebelum memasuki jaringan, setiap kanal distandardisasi menggunakan rata-rata dan simpangan baku yang dihitung \emph{hanya dari data latih}:
+\begin{equation}
+\tilde{x}_{t,c} = \frac{x_{t,c} - \mu_c^{\text{train}}}{\sigma_c^{\text{train}} + 10^{-6}}.
+\end{equation}
+
+Arsitektur jaringan terdiri atas satu lapisan rekuren LSTM searah (\texttt{bidir=False}) atau dua arah BiLSTM (\texttt{bidir=True}) dengan ukuran keadaan tersembunyi $H$, diikuti \emph{temporal mean pooling} sepanjang 128 langkah waktu, lapisan \emph{dropout} dengan probabilitas $p$, serta lapisan linear \emph{softmax} ke 6 kelas aktivitas:
+\begin{equation}
+\hat{\mathbf{y}} = \mathrm{softmax}\!\left(\mathbf{W}\,\mathrm{Dropout}_p\!\left(\frac{1}{T}\sum_{t=1}^{T}\mathbf{h}_t\right) + \mathbf{b}\right),
+\end{equation}
+dengan $T = 128$ dan dimensi vektor $\mathbf{h}_t$ sebesar $H$ (LSTM) atau $2H$ (BiLSTM). Pelatihan memakai optimizer Adam dengan \emph{cross-entropy loss}, ukuran batch 128, dan 30 epoch tetap tanpa \emph{early stopping}. Untuk menangkap variabilitas inisialisasi, setiap konfigurasi akhir dijalankan pada tiga \emph{random seed} ($0, 1, 2$) dan dilaporkan rata-rata beserta simpangan baku populasinya.
+
+Untuk studi ablasi kanal input, kami membandingkan dua skenario:
+\begin{itemize}
+    \item \textbf{3 kanal (akselerometer saja):} total akselerasi $(x, y, z)$, sesuai klaim penggunaan data akselerometer pada \cite{xiao2024hybrid}.
+    \item \textbf{9 kanal (inersial lengkap):} akselerasi tubuh, giroskop tubuh, dan total akselerasi masing-masing 3 sumbu.
+\end{itemize}
+
+\subsection{Optimasi Hyper-parameter: Bayesian (TPE) vs Pencarian Acak}
+Kami menyetel tiga hyper-parameter utama BiLSTM: ukuran \emph{hidden} $H \in \{32, 64, \dots, 256\}$ (langkah 32), \emph{learning rate} $\eta \in [10^{-4}, 10^{-2}]$ (skala logaritmik), dan \emph{dropout} $p \in [0.1, 0.6]$. Dua strategi pencarian dibandingkan secara adil pada anggaran identik sebanyak \textbf{20 \emph{trial}} (masing-masing 15 epoch, objektif: macro-F1 validasi):
+\begin{itemize}
+    \item \textbf{Optimasi Bayesian:} sampler \emph{Tree-structured Parzen Estimator} (TPE) pada kerangka kerja Optuna \cite{snoek2012practical,akiba2019optuna}.
+    \item \textbf{Pencarian Acak (\emph{Random Search}):} \texttt{RandomSampler} Optuna \cite{bergstra2012random} dengan ruang pencarian dan anggaran identik.
+\end{itemize}
+Konfigurasi manual standar ($H=64$, $\eta=10^{-3}$, $p=0.3$) digunakan sebagai referensi dasar (\emph{default}).
+
+\subsection{Metrik Evaluasi}
+Performa klasifikasi diukur menggunakan \textbf{akurasi} dan \textbf{macro-F1} pada \emph{test set}, dilengkapi \emph{confusion matrix} per kelas untuk analisis kesalahan. Biaya komputasi diukur melalui \textbf{jumlah parameter} dan \textbf{latensi inferensi} (ms per sampel). Waktu pelatihan (\emph{training time}) tidak dibandingkan lintas eksperimen karena eksekusi model \emph{deep learning} dilakukan pada lingkungan perangkat keras (CPU vs GPU) yang berbeda antar sesi.
+
+% ============================================================================
+\section{Eksperimen dan Hasil}
+\label{sec:eksperimen}
+
+\subsection{Kebocoran Data pada Validasi Acak (RQ1)}
+Tabel~\ref{tab:classical} merangkum performa tujuh model ML klasik pada tiga protokol evaluasi. Terlihat jelas bahwa \emph{5-fold Stratified CV} acak secara sistematis melebih-lebihkan performa pada \textbf{setiap} model. Inflasi akurasi ($\Delta = \text{CV acak} - \text{CV subjek}$) berkisar antara \textbf{+3.75 hingga +6.16 poin} pada sebagian besar model, dan melonjak hingga \textbf{+9.55 poin pada kNN} (96.04\% vs 86.49\%). Hal ini terjadi karena kNN mencari tetangga terdekat di ruang fitur; ketika \emph{window} yang tumpang tindih 50\% dari subjek yang sama masuk ke data latih, tetangga terdekatnya hampir selalu merupakan \emph{window} sesaat sebelum atau sesudahnya. Selain itu, validasi per subjek mengungkap variansi antar-individu yang tinggi (simpangan baku 2.44--8.00 poin), yang sepenuhnya tersembunyi pada validasi acak.
+
+\begin{table*}[!t]
+\centering
+\caption{Hasil Evaluasi Model Machine Learning Klasik pada UCI HAR (561 Fitur, Hyper-parameter Default). CV = Akurasi Cross-Validation pada Data Latih (\%); $\Delta$ = Inflasi Akibat Kebocoran Data (CV Acak $-$ CV Subjek); Latensi dalam ms/Sampel.}
+\label{tab:classical}
+\begin{tabular}{@{}lcccccr@{}}
+\toprule
+\textbf{Model} & \textbf{CV Acak (\%)} & \textbf{CV Subjek (\%)} & \textbf{Inflasi $\Delta$ (pp)} & \textbf{Akurasi Uji (\%)} & \textbf{Macro-F1 Uji (\%)} & \textbf{Latensi (ms)} \\
+\midrule
+Regresi Logistik & \textbf{98.48} & \textbf{93.46 $\pm$ 3.89} & +5.02 & 95.55 & 95.54 & 0.0069 \\
+SVM Linear & 98.26 & 93.04 $\pm$ 3.64 & +5.22 & \textbf{96.27} & \textbf{96.31} & \textbf{0.0048} \\
+RBF-SVM (dengan scaling) & 97.74 & 92.31 $\pm$ 4.08 & +5.43 & 95.22 & 95.15 & 1.1401 \\
+RBF-SVM (tanpa scaling) & 97.18 & 93.43 $\pm$ 4.25 & +3.75 & 95.05 & 94.99 & 1.1065 \\
+kNN ($k=5$) & 96.04 & 86.49 $\pm$ 2.44 & \textbf{+9.55} & 88.02 & 87.66 & 0.3515 \\
+Gaussian Naive Bayes & 72.10 & 67.77 $\pm$ 8.00 & +4.33 & 77.03 & 76.72 & 0.0137 \\
+Random Forest (200 pohon) & 98.04 & 91.88 $\pm$ 4.33 & +6.16 & 92.57 & 92.38 & 0.0264 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Performa Baseline Klasik}
+Model linear menjadi pemenang mutlak pada \emph{test set} resmi: \textbf{SVM Linear} meraih akurasi \textbf{96.27\%} (macro-F1 96.31\%) dengan latensi inferensi tercepat (\textbf{0.0048~ms/sampel}), diikuti \textbf{Regresi Logistik} sebesar \textbf{95.55\%} (0.0069~ms/sampel). Random Forest hanya mencapai 92.57\%, sedangkan Naive Bayes paling rendah (77.03\%) karena asumsi independensi bersyarat tidak sesuai dengan 561 fitur spektral/statistik yang saling berkorelasi kuat.
+
+Menariknya, standardisasi hampir tidak memengaruhi RBF-SVM (95.22\% vs 95.05\%) pada UCI HAR karena seluruh 561 fitur UCI HAR sejak awal sudah dinormalisasi oleh pembuat dataset ke rentang $[-1, 1]$. Oleh karena itu, penurunan tajam RBF-SVM (61.7\%) pada data tidak dinormalisasi seperti yang dilaporkan Silva Zendron dkk. \cite{silva2025enhancing} tidak muncul pada UCI HAR dan hanya dapat diuji secara langsung pada dataset mentah mereka \cite{pires2020activities}.
+
+\subsection{BiLSTM, LSTM, dan Optimasi Bayesian (RQ2)}
+Tabel~\ref{tab:deep} menampilkan hasil evaluasi model \emph{deep learning} dengan 9 kanal inersial pada \emph{test set} resmi (rata-rata 3 \emph{seed}). \textbf{BiLSTM-TPE} menjadi model \emph{deep} terbaik dengan akurasi \textbf{92.06\% $\pm$ 0.06\%} (macro-F1 92.12\%), diikuti \textbf{BiLSTM-Random} sebesar \textbf{91.57\% $\pm$ 1.09\%}. Meskipun demikian, seluruh model \emph{deep} masih tertinggal \textbf{3.5--4.2 poin} di bawah model linear klasik terbaik (SVM Linear 96.27\% dan Regresi Logistik 95.55%), sekaligus membutuhkan ratusan ribu parameter dan latensi inferensi 7--12$\times$ lebih besar.
+
+\begin{table}[!t]
+\centering
+\caption{Model Deep Learning (9 Kanal Input) pada Test Set Resmi (Rata-rata 3 Seed; Std = Simpangan Baku Populasi).}
+\label{tab:deep}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccccr@{}}
+\toprule
+\textbf{Model} & \textbf{Akurasi (\%)} & \textbf{Std} & \textbf{F1 (\%)} & \textbf{Param.} & \textbf{Lat. (ms)} \\
+\midrule
+BiLSTM, default & 90.54 & 1.74 & 90.38 & 39,174 & 0.0075 \\
+LSTM, default & 90.10 & 0.06 & 90.14 & 19,590 & \textbf{0.0060} \\
+\textbf{BiLSTM, TPE} & \textbf{92.06} & 0.06 & \textbf{92.12} & 143,878 & 0.0348 \\
+LSTM, TPE & 90.67 & 0.03 & 90.76 & 71,942 & 0.0174 \\
+BiLSTM, acak & 91.57 & 1.09 & 91.66 & 549,894 & 0.0587 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Dari sisi arah rekurensi, BiLSTM konsisten mengungguli LSTM searah pada kedua setelan (+0.44 poin pada \emph{default} dan +1.39 poin pada hasil TPE). Namun, dari sisi strategi HPO, Gambar~\ref{fig:hpo} menunjukkan bahwa kurva validasi TPE baru melampaui pencarian acak pada \emph{trial} ke-14 dengan selisih akhir validasi tipis (0.9828 vs 0.9784). Pada \emph{test set}, keunggulan BiLSTM-TPE atas BiLSTM-Random hanya sebesar \textbf{0.49 poin}---lebih kecil daripada simpangan baku antar-\emph{seed} BiLSTM-Random (1.09 poin)---sehingga kami tidak mengklaim keunggulan signifikan TPE pada anggaran 20 \emph{trial}. Penyetelan hyper-parameter memang menaikkan performa BiLSTM sebesar +1.52 poin dari setelan \emph{default} (90.54\% $\rightarrow$ 92.06\%), tetapi dibayar dengan lonjakan jumlah parameter sebesar \textbf{3.67$\times$} (39.174 $\rightarrow$ 143.878 parameter).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.92\columnwidth]{figures/hpo_curve.png}
+\caption{Perkembangan macro-F1 validasi terbaik terhadap nomor \emph{trial} pada skenario 9 kanal (20 \emph{trial}, 1 \emph{seed} studi). Bayesian (TPE) baru melampaui pencarian acak pada \emph{trial} ke-14 dengan selisih akhir sekitar 0.004 (0.9828 vs 0.9784).}
+\label{fig:hpo}
+\end{figure}
+
+\subsection{Studi Ablasi: Pengaruh Kanal Sensor Input (RQ3)}
+Tabel~\ref{tab:ablation} membandingkan akurasi uji model rekuren saat hanya diberi 3 kanal akselerometer versus 9 kanal inersial lengkap. Penambahan kanal giroskop dan akselerasi tubuh menghasilkan lonjakan akurasi yang sangat besar, yakni \textbf{+5.42 hingga +9.71 poin} pada seluruh varian model (misalnya BiLSTM-TPE naik dari 86.64\% menjadi 92.06\%, dan LSTM-\emph{default} naik dari 80.39\% menjadi 90.10\%).
+
+Temuan ini membuktikan bahwa keterbatasan utama model rekuren berbasis akselerometer saja terletak pada \textbf{kelengkapan informasi sensor input}, bukan pada arah rekurensi maupun algoritma HPO. Menarik pula dicatat bahwa keunggulan BiLSTM atas LSTM menyusut dari 2.60--4.45 poin (pada 3 kanal) menjadi hanya 0.44--1.39 poin (pada 9 kanal), mengindikasikan bahwa informasi orientasi dari giroskop mengurangi kebutuhan konteks temporal dua arah. Hyper-parameter optimal TPE juga bergeser antar skenario input (3 kanal: $H=128$, $\eta=1.84\times 10^{-3}$, $p=0.42$; 9 kanal: $H=128$, $\eta=1.10\times 10^{-3}$, $p=0.57$).
+
+\begin{table}[!t]
+\centering
+\caption{Ablasi Kanal Sensor Input: Akurasi Uji (\%) 3 Kanal (Akselerometer Saja) vs 9 Kanal Inersial (Rata-rata 3 Seed).}
+\label{tab:ablation}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Model} & \textbf{3 Kanal (\%)} & \textbf{9 Kanal (\%)} & \textbf{Selisih (pp)} \\
+\midrule
+BiLSTM, default & 84.84 & 90.54 & +5.70 \\
+LSTM, default & 80.39 & 90.10 & \textbf{+9.71} \\
+BiLSTM, TPE & \textbf{86.64} & \textbf{92.06} & +5.42 \\
+LSTM, TPE & 84.04 & 90.67 & +6.63 \\
+BiLSTM, pencarian acak & 85.27 & 91.57 & +6.30 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Analisis Kesalahan (Error Analysis)}
+Gambar~\ref{fig:cm} membandingkan \emph{confusion matrix} pada \emph{test set} resmi antara model klasik terbaik (SVM Linear, 96.27\%) dan model \emph{deep} terbaik (BiLSTM-TPE 9 kanal, seed~0). Pola kesalahan utama pada kedua keluarga model sangat konsisten secara fisis:
+\begin{itemize}
+    \item \textbf{Sitting vs Standing:} Menjadi sumber kesalahan terbesar. Pada SVM Linear, 56 \emph{window} \emph{Sitting} salah diklasifikasikan sebagai \emph{Standing} dan 14 sebaliknya. Pada BiLSTM-TPE 9 kanal, kebingungan ini meningkat lebih dari dua kali lipat (\textbf{110} \emph{Sitting}$\rightarrow$\emph{Standing} dan \textbf{54} \emph{Standing}$\rightarrow$\emph{Sitting}). Hal ini wajar karena untuk smartphone yang dipasang di pinggang, kedua postur statis tersebut memiliki akselerasi dinamis mendekati nol dan hanya dibedakan oleh kemiringan orientasi yang sangat halus.
+    \item \textbf{Tiga Aktivitas Berjalan:} SVM Linear hampir memisahkan ketiganya secara sempurna (hanya 8 \emph{Upstairs}$\rightarrow$\emph{Walking} dan 6 \emph{Downstairs}$\rightarrow$\emph{Upstairs}), sedangkan BiLSTM-TPE masih mengalami kebingungan cukup tinggi (\textbf{23} \emph{Upstairs}$\rightarrow$\emph{Walking}, \textbf{22} \emph{Walking}$\rightarrow$\emph{Downstairs}, dan \textbf{14} \emph{Downstairs}$\rightarrow$\emph{Upstairs}).
+    \item \textbf{Laying:} Hampir sempurna pada semua model (532/537 benar pada SVM Linear; 537/537 benar pada BiLSTM-TPE) karena perubahan arah vektor gravitasi 90$^\circ$ sangat mudah dibedakan.
+    \item \textbf{Dampak Giroskop (3 vs 9 Kanal):} Pada skenario 3 kanal akselerometer saja, BiLSTM-TPE juga mengacaukan \textbf{70 \emph{window} \emph{Standing} sebagai \emph{Upstairs}} dan \textbf{110 \emph{Standing} sebagai \emph{Sitting}}. Penambahan kanal giroskop (9 kanal) menghapus sepenuhnya kesalahan \emph{Standing}$\rightarrow$\emph{Upstairs} (menjadi 0 \emph{window}).
+\end{itemize}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.47\textwidth]{figures/cm_classical.png}\hfill
+\includegraphics[width=0.47\textwidth]{figures/cm_bilstm.png}
+\caption{Perbandingan \emph{confusion matrix} pada \emph{test set} resmi UCI HAR (2.947 \emph{window}, 9 subjek uji): (kiri) SVM Linear pada 561 fitur (akurasi 96.27\%) dan (kanan) BiLSTM-TPE pada 9 kanal sinyal mentah, seed~0. Kebingungan dominan terjadi pada pasangan aktivitas statis \emph{Sitting}--\emph{Standing}.}
+\label{fig:cm}
+\end{figure*}
+
+\subsection{Perbandingan dengan Hasil yang Dipublikasikan}
+Tabel~\ref{tab:compare} menempatkan hasil eksperimen terkontrol kami berdampingan dengan klaim akurasi Xiao dkk. \cite{xiao2024hybrid}. Dataset milik Silva Zendron dkk. \cite{silva2025enhancing} berbeda dari UCI HAR (lima aktivitas berbasis akselerometer--magnetometer) sehingga angka 90.14\% mereka tidak dapat dibandingkan secara langsung dalam satu tabel.
+
+\begin{table}[!t]
+\centering
+\caption{Perbandingan Akurasi pada UCI HAR: Literatur vs Hasil Reproduksi Kami}
+\label{tab:compare}
+\begin{tabular}{@{}llc@{}}
+\toprule
+\textbf{Sumber} & \textbf{Metode} & \textbf{Akurasi (\%)} \\
+\midrule
+Xiao dkk. \cite{xiao2024hybrid} (protokol tidak jelas) & BiLSTM + Bayesian Opt. & 97.56 \\
+\midrule
+Kami (independen subjek) & \textbf{SVM Linear (561 fitur)} & \textbf{96.27} \\
+Kami (independen subjek) & Regresi Logistik (561 fitur) & 95.55 \\
+Kami (independen subjek) & BiLSTM-TPE (9 kanal) & 92.06 \\
+Kami (independen subjek) & BiLSTM-TPE (3 kanal) & 86.64 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Pembahasan}
+\label{sec:pembahasan}
+
+\subsection{Mengapa Model Linear Mengungguli BiLSTM?}
+Tiga faktor utama menjelaskan mengapa SVM Linear (96.27\%) dan Regresi Logistik (95.55\%) secara meyakinkan mengalahkan BiLSTM-TPE (92.06\%) pada UCI HAR:
+\begin{enumerate}
+    \item \textbf{Kualitas Representasi Fitur:} Ke-561 fitur UCI HAR telah dirancang secara spesifik oleh pakar domain (filter Butterworth, FFT, energi pita frekuensi, sudut vektor gravitasi) untuk memisahkan keenam aktivitas, sehingga batas keputusan linear pada ruang berdimensi tinggi tersebut hampir mencukupi.
+    \item \textbf{Keterbatasan Jumlah Subjek Latih:} Model rekuren harus mempelajari fitur setara dari sinyal mentah 128 langkah hanya bermodalkan \textbf{21 subjek latih}---jumlah subjek yang sangat kecil bagi jaringan dengan $>143.000$ parameter. Kesenjangan tajam antara macro-F1 validasi (0.9828) dan akurasi uji (0.9206) mengindikasikan terjadinya \emph{overfitting} hyper-parameter terhadap $\approx 4$ subjek validasi.
+    \item \textbf{Dominasi Modalitas Sensor:} Studi ablasi membuktikan bahwa pemilihan sensor input (+5.4 hingga +9.7 poin) jauh lebih menentukan performa dibandingkan arah rekurensi (+0.4--1.4 poin) maupun strategi HPO (+0.5 poin).
+\end{enumerate}
+
+\subsection{Apakah Hasil Sesuai Harapan dan Reproduksibilitas?}
+Kami memperoleh jawaban yang tegas atas RQ1 dan RQ3 (dampak kebocoran validasi 4--10 poin dan dominasi kanal sensor), namun kami \textbf{tidak berhasil mereproduksi klaim akurasi 97.56\%} dari Xiao dkk. \cite{xiao2024hybrid}: BiLSTM terbaik kami terpaut sekitar 5.5 poin lebih rendah (dan 10.9 poin lebih rendah bila hanya memakai 3 kanal akselerometer). Karena rincian protokol validasi dan arsitektur pada paper aslinya ambigu, hasil ini menunjukkan bahwa klaim tersebut tidak tercapai pada konfigurasi BiLSTM murni dengan split ketat independen subjek---bukan membuktikan secara mutlak bahwa angka tersebut keliru pada konfigurasi lain. Kami juga tidak menemukan keunggulan meyakinkan dari optimasi Bayesian (TPE) atas pencarian acak pada 20 \emph{trial}.
+
+\subsection{Keterbatasan Studi}
+Secara transparan, terdapat enam keterbatasan pada studi kami:
+\begin{enumerate}
+    \item Model klasik menggunakan hyper-parameter \emph{default} tanpa penyetelan, sedangkan model \emph{deep} disetel dengan Optuna; model klasik yang disetel berpotensi mencapai akurasi lebih tinggi lagi.
+    \item Arsitektur \emph{deep} yang diuji relatif dangkal (1 lapisan LSTM/BiLSTM) dan dilatih 30 epoch tetap tanpa \emph{early stopping}, penjadwalan \emph{learning rate}, atau augmentasi sinyal, sehingga potensi \emph{underfitting}/kurang optimalnya pelatihan belum sepenuhnya tersingkirkan.
+    \item Evaluasi akhir memakai 3 \emph{seed} dan 1 \emph{seed} studi HPO tanpa uji signifikansi statistik formal (misalnya uji Wilcoxon atau McNemar).
+    \item Himpunan validasi HPO hanya mencakup $\approx 4$ subjek (20\% dari 21 subjek latih).
+    \item Evaluasi baru dilakukan pada satu dataset (UCI HAR), sehingga klaim magnetometer dan RBF-SVM tanpa normalisasi pada Silva Zendron dkk. \cite{silva2025enhancing} serta dataset WISDM pada \cite{xiao2024hybrid} belum dapat diuji secara langsung.
+    \item Waktu pelatihan tidak dibandingkan antar model karena sesi eksekusi dijalankan pada perangkat keras (CPU vs GPU) yang berbeda.
+\end{enumerate}
+
+\subsection{Apa yang Akan Dilakukan Secara Berbeda?}
+Apabila eksperimen diulang dengan sumber daya komputasi dan waktu lebih longgar, kami akan: (i) menyetel hyper-parameter model klasik (misalnya parameter regularisasi $C$ pada Linear/RBF SVM) menggunakan \emph{nested GroupKFold} dengan anggaran evaluasi yang setara; (ii) menerapkan \emph{early stopping}, \emph{cosine learning-rate decay}, serta membandingkan arsitektur hibrida konvolusi--rekuren (CNN--BiLSTM) yang lebih dalam; dan (iii) menggunakan validasi \emph{Leave-One-Subject-Out} (LOSO) atau multi-split subjek untuk memperoleh estimasi variansi yang lebih kokoh.
+
+% ============================================================================
+\section{Pekerjaan Selanjutnya}
+\label{sec:future}
+
+Beberapa arah pengembangan lanjutan yang paling menjanjikan untuk menindaklanjuti studi ini adalah:
+\begin{itemize}
+    \item \textbf{Evaluasi Lintas Dataset:} Menjalankan pipeline ML klasik yang sama pada dataset akselerometer--magnetometer milik Pires dkk. \cite{pires2020activities} (\texttt{doi:10.17632/xknhpz5t96.2}) dengan \texttt{GroupKFold} per partisipan untuk menguji langsung klaim manfaat magnetometer serta efek penskalaan fitur pada \cite{silva2025enhancing}, dan menambahkan dataset \textbf{WISDM} atau \textbf{PAMAP2} untuk memverifikasi generalisasi temuan terhadap \cite{xiao2024hybrid}.
+    \item \textbf{Uji Statistik Multi-Seed:} Memperluas eksperimen menjadi 5--10 \emph{seed} dan beberapa \emph{seed} studi HPO disertai uji signifikansi statistik formal.
+    \item \textbf{Arsitektur Hibrida \& Ringan:} Mengevaluasi CNN--LSTM, ResNet-1D, dan model \emph{edge-friendly} seperti TinyHAR \cite{zhou2022tinyhar} di bawah protokol independen subjek yang seragam.
+    \item \textbf{Profil On-Device:} Mengukur latensi aktual, jejak memori, dan konsumsi energi secara langsung pada perangkat smartphone.
+\end{itemize}
+
+% ============================================================================
+\section{Kesimpulan}
+\label{sec:kesimpulan}
+
+Pada evaluasi ketat yang independen terhadap subjek di dataset UCI HAR, model linear sederhana pada 561 fitur hasil rekayasa---khususnya SVM Linear (96.27\%, latensi 0.0048~ms/sampel) dan Regresi Logistik (95.55\%)---secara konsisten mengungguli LSTM dan BiLSTM dengan optimasi Bayesian pada sinyal mentah (terbaik 92.06\% dengan 9 kanal; 86.64\% dengan 3 kanal akselerometer). Validasi silang acak terbukti menggelembungkan akurasi sebesar 3.8--9.6 poin akibat kebocoran \emph{sliding window} antar subjek, sedangkan keunggulan optimasi Bayesian (TPE) atas pencarian acak pada 20 \emph{trial} belum dapat dibedakan dari derau antar-\emph{seed}. Secara keseluruhan, protokol validasi yang benar dan kelengkapan modalitas sensor---bukan semata-mata kompleksitas arsitektur \emph{deep learning}---menjelaskan sebagian besar perbedaan performa HAR yang dilaporkan dalam literatur.
+
+\balance
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

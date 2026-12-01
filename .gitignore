@@ -1,0 +1,21 @@
+# LaTeX build artifacts & Overleaf bundle
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+overleaf_upload.zip
+
+# Local downloaded dataset archives (too large for GitHub)
+har.zip
+UCI HAR Dataset.zip
+UCI HAR Dataset/
+
+# Python / Jupyter
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
