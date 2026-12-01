@@ -19,3 +19,6 @@ UCI HAR Dataset/
 __pycache__/
 .ipynb_checkpoints/
 *.pyc
+
+# Microsoft Office temporary lock files
+~$*
