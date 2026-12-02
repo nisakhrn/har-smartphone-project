@@ -212,8 +212,6 @@ LSTM, TPE & 90.67 & 0.03 & 90.76 & 71,942 & 0.0174 \\
 BiLSTM, acak & 91.57 & 1.09 & 91.66 & 549,894 & 0.0587 \\
 \bottomrule
 \end{tabular}
-\vspace{2pt}
-\par\noindent\scriptsize Keterangan: ``Tidak'' menunjukkan hal tersebut tidak kami temukan dalam naskah terkait.
 \end{table}
 
 Dari sisi arah rekurensi, BiLSTM cenderung mengungguli LSTM searah pada kedua setelan (+0.44 poin pada \emph{default} dan +1.39 poin pada hasil TPE); selisih pada setelan \emph{default} lebih kecil daripada simpangan baku BiLSTM \emph{default} (1.74 poin), sehingga belum dapat dianggap pasti. Namun, dari sisi strategi HPO, Gambar~\ref{fig:hpo} menunjukkan bahwa kurva validasi TPE baru melampaui pencarian acak pada \emph{trial} ke-14 dengan selisih akhir validasi tipis (0.9828 vs 0.9784). Pada \emph{test set}, keunggulan BiLSTM-TPE atas BiLSTM-Random hanya sebesar \textbf{0.49 poin}---lebih kecil daripada simpangan baku antar-\emph{seed} BiLSTM-Random (1.09 poin)---sehingga kami tidak mengklaim keunggulan signifikan TPE pada anggaran 20 \emph{trial}. Penyetelan hyper-parameter memang menaikkan performa BiLSTM sebesar +1.52 poin dari setelan \emph{default} (90.54\% $\rightarrow$ 92.06\%), tetapi dibayar dengan lonjakan jumlah parameter sebesar \textbf{3.67$\times$} (39.174 $\rightarrow$ 143.878 parameter).
@@ -245,8 +243,6 @@ LSTM, TPE & 84.04 & 90.67 & +6.63 \\
 BiLSTM, pencarian acak & 85.27 & 91.57 & +6.30 \\
 \bottomrule
 \end{tabular}
-\vspace{2pt}
-\par\noindent\scriptsize Keterangan: ``Tidak'' menunjukkan hal tersebut tidak kami temukan dalam naskah terkait.
 \end{table}
 
 \subsection{Analisis Kesalahan (Error Analysis)}
@@ -285,8 +281,6 @@ Kami (independen subjek) & BiLSTM-TPE (9 kanal) & 92.06 \\
 Kami (independen subjek) & BiLSTM-TPE (3 kanal) & 86.64 \\
 \bottomrule
 \end{tabular}
-\vspace{2pt}
-\par\noindent\scriptsize Keterangan: ``Tidak'' menunjukkan hal tersebut tidak kami temukan dalam naskah terkait.
 \end{table}
 
 % ============================================================================
