@@ -47,7 +47,8 @@ har-smartphone-project/
 │   ├── figures/                     # Gambar untuk kompilasi LaTeX (self-contained untuk Overleaf)
 │   └── laporan_final_id.pdf         # Draf PDF laporan akhir
 └── presentasi/
-    └── presentasi_har_final.pptx    # Slide presentasi akhir (15 menit + 5 menit Q&A)
+    ├── presentasi_har_final.pdf     # Slide presentasi akhir format PDF 16:9 (16 slide, 15 menit + 5 menit Q&A)
+    └── presentasi_har_final.pptx    # Versi PowerPoint editable (dilengkapi speaker notes)
 ```
 
 ---
